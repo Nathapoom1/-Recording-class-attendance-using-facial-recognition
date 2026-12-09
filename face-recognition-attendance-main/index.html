@@ -1,0 +1,388 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>ระบบเช็กชื่อด้วยใบหน้า</title>
+    <link href="https://cdnjs.cloudflare.com/ajax/libs/tailwindcss/2.2.19/tailwind.min.css" rel="stylesheet">
+    <link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0/css/all.min.css" rel="stylesheet">
+    <style>
+        :root { color-scheme: light; }
+        body { background: #f4f6f8; color: #17212b; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; }
+        .page-shell { max-width: 1160px; }
+        .card { background: #fff; border: 1px solid #e8edf0; border-radius: 18px; box-shadow: 0 8px 24px rgba(18, 38, 48, .045); }
+        .eyebrow { color: #718096; font-size: .75rem; font-weight: 700; letter-spacing: .08em; }
+        .camera-container {
+            position: relative;
+            overflow: hidden;
+            width: 100%;
+            max-width: none;
+            margin: 0;
+            border-radius: 14px;
+            background: #111a22;
+            aspect-ratio: 4 / 3;
+        }
+        #video {
+            width: 100%;
+            height: 100%;
+            max-width: none;
+            max-height: none;
+            object-fit: cover;
+            transform: scaleX(-1);
+        }
+        .camera-overlay { position: absolute; inset: 14px; border: 1px solid rgba(255,255,255,.16); border-radius: 10px; pointer-events: none; }
+        .scanning-line { display: none; }
+        .pulse { animation: soft-pulse 1.5s ease-in-out 2; }
+        @keyframes soft-pulse { 50% { transform: translateY(-2px); } }
+        .primary-button { background: #176b5b; transition: background .18s ease, transform .18s ease; }
+        .primary-button:hover { background: #115849; transform: translateY(-1px); }
+        .secondary-button { background: #edf3f2; color: #24584e; transition: background .18s ease; }
+        .secondary-button:hover { background: #e1ece9; }
+        .log-item { list-style: none; border-bottom: 1px solid #edf0f2; padding: .75rem 0; }
+        .log-item:last-child { border-bottom: 0; }
+        @media (max-width: 767px) {
+            .camera-container { aspect-ratio: 3 / 4; }
+            .camera-container video { object-fit: cover; }
+        }
+
+        /* Popup Modal Styles */
+        .hidden {
+            display: none;
+        }
+        .fixed {
+            position: fixed;
+        }
+        .inset-0 {
+            top: 0;
+            left: 0;
+            right: 0;
+            bottom: 0;
+        }
+        .z-50 {
+            z-index: 50;
+        }
+        .bg-opacity-50 {
+            background-color: rgba(0, 0, 0, 0.5);
+        }
+        #settingsForm {
+            margin-top: 1rem;
+        }
+    </style>
+</head>
+<body class="min-h-screen p-4 md:p-8">
+    <main class="page-shell mx-auto w-full space-y-6">
+        <header class="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+            <div class="flex items-center gap-3">
+                <div class="flex h-12 w-12 items-center justify-center rounded-2xl bg-white text-teal-700 shadow-sm">
+                    <i class="fas fa-user-check text-xl"></i>
+                </div>
+                <div>
+                    <p class="eyebrow">ATTENDANCE</p>
+                    <h1 class="text-2xl font-bold text-gray-800">ระบบเช็กชื่อด้วยใบหน้า</h1>
+                    <p class="mt-1 text-sm text-gray-500">ตรวจสอบและบันทึกเวลาเข้าออก</p>
+                </div>
+            </div>
+            <a href="manage_user.html" class="secondary-button inline-flex items-center justify-center gap-2 rounded-xl px-4 py-3 font-semibold">
+                <i class="fas fa-users"></i><span>จัดการสมาชิก</span>
+            </a>
+        </header>
+
+        <!-- Popup Modal -->
+        <div id="errorModal" class="hidden fixed inset-0 bg-gray-900 bg-opacity-50 flex items-center justify-center z-50">
+            <div class="mx-4 w-full max-w-md rounded-2xl bg-white p-6 text-center shadow-xl">
+                <h2 class="mb-3 text-xl font-bold text-gray-800">เชื่อมต่อเซิร์ฟเวอร์ไม่ได้</h2>
+                <p class="mb-5 text-gray-600">ตรวจสอบการเชื่อมต่อแล้วลองอีกครั้ง</p>
+                <div class="mb-4 flex justify-center gap-3">
+                    <button id="retryButton" class="primary-button rounded-xl px-4 py-2 font-semibold text-white">
+                        ลองอีกครั้ง
+                    </button>
+                    <button id="settingsButtonInModal" class="rounded-xl bg-gray-100 px-4 py-2 font-semibold text-gray-700 hover:bg-gray-200">
+                        ตั้งค่า
+                    </button>
+                </div>
+
+                <div id="settingsForm" class="hidden mt-4">
+                    <input type="text" id="serverUrlInput" class="mb-2 w-full rounded-xl border border-gray-300 px-3 py-2" placeholder="URL ของเซิร์ฟเวอร์">
+                    <div class="flex gap-3">
+                        <button id="saveSettingsButton" class="primary-button rounded-xl px-4 py-2 font-semibold text-white">
+                            บันทึก
+                        </button>
+                        <button id="cancelSettingsButton" class="rounded-xl bg-gray-100 px-4 py-2 font-semibold text-gray-700 hover:bg-gray-200">
+                            ยกเลิก
+                        </button>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <div class="grid grid-cols-1 gap-6 md:grid-cols-3">
+            <section class="card p-4 md:col-span-2 md:p-6">
+                <div class="mb-4 flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+                    <div>
+                        <p class="eyebrow">LIVE CAMERA</p>
+                        <h2 class="text-lg font-bold text-gray-800">ตรวจจับใบหน้า</h2>
+                    </div>
+                    <div id="status" class="flex items-center gap-2 rounded-full bg-gray-50 px-3 py-2 text-sm text-gray-600">
+                        <i class="fas fa-circle-notch fa-spin"></i>
+                        <span>กำลังเตรียมกล้อง...</span>
+                    </div>
+                </div>
+
+                <div class="camera-container">
+                    <video id="video" autoplay playsinline></video>
+                    <div class="camera-overlay"></div>
+                </div>
+
+                <div class="mt-4 flex flex-col gap-3 sm:flex-row">
+                    <button id="toggleCamera" class="primary-button inline-flex items-center justify-center gap-2 rounded-xl px-5 py-3 font-semibold text-white">
+                        <i class="fas fa-camera"></i><span>เริ่มกล้อง</span>
+                    </button>
+                    <select id="cameraSelect" aria-label="เลือกกล้อง" class="min-w-0 flex-1 rounded-xl border border-gray-200 bg-white px-4 py-3 text-gray-700 outline-none focus:border-teal-600">
+                        <option value="">เลือกกล้อง</option>
+                    </select>
+                </div>
+                <p class="mt-3 text-sm text-gray-500">ระบบจะตรวจจับใบหน้าอัตโนมัติทุก 2 วินาที เมื่อเปิดกล้อง</p>
+            </section>
+
+            <aside class="space-y-6">
+                <section class="card p-5">
+                    <p class="eyebrow">HOW IT WORKS</p>
+                    <h2 class="mt-1 text-lg font-bold text-gray-800">เริ่มใช้งานง่ายๆ</h2>
+                    <ol class="mt-4 space-y-4 text-sm text-gray-600">
+                        <li class="flex gap-3"><span class="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-teal-50 font-bold text-teal-700">1</span><span class="pt-1">เลือกกล้องที่ต้องการใช้งาน</span></li>
+                        <li class="flex gap-3"><span class="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-teal-50 font-bold text-teal-700">2</span><span class="pt-1">กดเริ่มกล้องและอนุญาตการเข้าถึง</span></li>
+                        <li class="flex gap-3"><span class="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-teal-50 font-bold text-teal-700">3</span><span class="pt-1">มองกล้องเพื่อบันทึกเวลาเข้าออก</span></li>
+                    </ol>
+                </section>
+
+                <div id="result" class="hidden card w-full p-5 transition-all duration-300">
+                    <div class="flex items-center gap-3">
+                        <i class="fas fa-user-circle text-3xl"></i>
+                        <span class="text-lg font-semibold"></span>
+                    </div>
+                </div>
+            </aside>
+        </div>
+
+        <section class="card p-5 md:p-6">
+            <div class="mb-3 flex items-center justify-between">
+                <div>
+                    <p class="eyebrow">RECENT ACTIVITY</p>
+                    <h2 class="mt-1 text-lg font-bold text-gray-800">ประวัติการตรวจจับ</h2>
+                </div>
+                <i class="fas fa-clock text-gray-400"></i>
+            </div>
+            <ul id="logList" class="m-0 max-h-64 space-y-0 overflow-y-auto p-0 text-sm text-gray-600">
+                <li id="emptyLog" class="py-3 text-gray-400">ยังไม่มีรายการ ระบบจะแสดงผลเมื่อพบใบหน้า</li>
+            </ul>
+        </section>
+        <footer class="pb-2 text-center text-xs text-gray-400">Face Recognition Attendance</footer>
+    </main>
+
+    <script>
+        // Default Server URL
+        let serverUrl = localStorage.getItem('serverUrl') || 'http://127.0.0.1:5000';
+
+        // Function to update the server URL
+        function updateServerUrl(newUrl) {
+            serverUrl = newUrl;
+            localStorage.setItem('serverUrl', newUrl); // Save to Local Storage
+        }
+
+        // Function to check server status
+        async function checkServerStatus() {
+            try {
+                const response = await fetch(serverUrl+'/status', { method: 'HEAD' }); // Use /status instead of /upload
+                if (!response.ok) throw new Error('Server unreachable');
+                return true;
+            } catch (error) {
+                console.error('Server error:', error);
+                return false;
+            }
+        }
+
+        // Show Error Modal
+        function showErrorModal() {
+            const modal = document.getElementById('errorModal');
+            modal.classList.remove('hidden');
+
+            document.getElementById('retryButton').onclick = async () => {
+                modal.classList.add('hidden'); // Hide modal
+                const isConnected = await checkServerStatus();
+                if (!isConnected) showErrorModal(); // Show modal again if still unreachable
+            };
+
+            document.getElementById('settingsButtonInModal').onclick = () => {
+                const settingsForm = document.getElementById('settingsForm');
+                const serverUrlInput = document.getElementById('serverUrlInput');
+                serverUrlInput.value = serverUrl; // Pre-fill input with current URL
+                settingsForm.classList.remove('hidden'); // Show settings form
+            };
+
+            document.getElementById('saveSettingsButton').onclick = () => {
+                const serverUrlInput = document.getElementById('serverUrlInput');
+                const newUrl = serverUrlInput.value.trim();
+                if (newUrl) {
+                    updateServerUrl(newUrl); // Update and save the new URL
+                    alert('บันทึก URL เซิร์ฟเวอร์แล้ว');
+                    document.getElementById('settingsForm').classList.add('hidden'); // Hide settings form
+                } else {
+                    alert('กรุณากรอก URL เซิร์ฟเวอร์ให้ถูกต้อง');
+                }
+            };
+
+            document.getElementById('cancelSettingsButton').onclick = () => {
+                document.getElementById('settingsForm').classList.add('hidden'); // Hide settings form
+            };
+        }
+
+        // Process a frame with the configured server URL.
+        async function processFrame() {
+            if (!isCameraOn || video.readyState !== video.HAVE_ENOUGH_DATA) return;
+            const canvas = document.createElement('canvas');
+            canvas.width = video.videoWidth;
+            canvas.height = video.videoHeight;
+            canvas.getContext('2d').translate(canvas.width, 0);
+            canvas.getContext('2d').scale(-1, 1);
+            canvas.getContext('2d').drawImage(video, 0, 0, canvas.width, canvas.height);
+            try {
+                const blob = await new Promise(resolve => canvas.toBlob(resolve, 'image/jpeg'));
+                const formData = new FormData();
+                formData.append('file', blob, 'photo.jpg');
+                const response = await fetch(serverUrl+"/upload", { // Use dynamic serverUrl
+                    method: 'POST',
+                    body: formData
+                });
+                if (!response.ok) throw new Error(`HTTP error! status: ${response.status}`);
+                const data = await response.json();
+                showResult(data.name, data.name !== 'Unknown');
+                logNotification(data.name);
+            } catch (error) {
+                console.error('Error:', error);
+                status.innerHTML = `
+                    <i class="fas fa-exclamation-circle text-red-500"></i>
+                    <span>เกิดข้อผิดพลาด: ${error.message}</span>
+                `;
+                showErrorModal(); // Show modal on error
+            }
+        }
+
+        const video = document.getElementById('video');
+        const result = document.getElementById('result');
+        const status = document.getElementById('status');
+        const toggleCameraButton = document.getElementById('toggleCamera');
+        const cameraSelect = document.getElementById('cameraSelect');
+        const logList = document.getElementById('logList');
+
+        let currentStream = null;
+        let cameras = [];
+        let isCameraOn = false;
+
+        // Fetch available cameras and select the first one automatically
+        async function fetchCameras() {
+            try {
+                // Fetch all devices
+                const devices = await navigator.mediaDevices.enumerateDevices();
+                cameras = devices.filter(device => device.kind === 'videoinput');
+                cameraSelect.innerHTML = '<option value="">เลือกกล้อง</option>';
+
+                if (cameras.length === 0) {
+                    throw new Error("No camera found");
+                }
+
+                cameras.forEach((camera, index) => {
+                    const option = document.createElement('option');
+                    option.value = camera.deviceId;
+                    option.textContent = camera.label || `กล้อง ${index + 1}`;
+                    cameraSelect.appendChild(option);
+                });
+                cameraSelect.value = cameras[0].deviceId;
+            } catch (err) {
+                console.error('Error fetching cameras:', err);
+                status.innerHTML = `
+                    <i class="fas fa-exclamation-circle text-red-500"></i>
+                    <span>ไม่พบกล้อง: ${err.message}</span>
+                `;
+            }
+        }
+
+        // Start/Stop Camera
+        async function toggleCamera() {
+            if (isCameraOn) {
+                // Stop the camera
+                if (currentStream) {
+                    currentStream.getTracks().forEach(track => track.stop());
+                }
+                video.srcObject = null;
+                isCameraOn = false;
+                toggleCameraButton.innerHTML = '<i class="fas fa-camera"></i><span>เริ่มกล้อง</span>';
+                toggleCameraButton.classList.remove('bg-red-600');
+                status.innerHTML = `
+                    <i class="fas fa-exclamation-circle text-red-500"></i>
+                    <span>ปิดกล้องแล้ว</span>
+                `;
+            } else {
+                // Start the selected camera
+                if (cameras.length === 0) {
+                    alert("ไม่พบกล้องที่ใช้งานได้");
+                    return;
+                }
+
+                const selectedCamera = cameras.find(camera => camera.deviceId === cameraSelect.value) || cameras[0];
+                const constraints = {
+                    video: { deviceId: selectedCamera.deviceId ? { exact: selectedCamera.deviceId } : undefined }
+                };
+
+                try {
+                    currentStream = await navigator.mediaDevices.getUserMedia(constraints);
+                    video.srcObject = currentStream;
+                    isCameraOn = true;
+                    toggleCameraButton.innerHTML = '<i class="fas fa-stop"></i><span>ปิดกล้อง</span>';
+                    status.innerHTML = `
+                        <i class="fas fa-check-circle text-green-500"></i>
+                    <span>กล้องพร้อมใช้งาน</span>
+                    `;
+                } catch (err) {
+                    console.error('Error accessing the camera:', err);
+                    status.innerHTML = `
+                        <i class="fas fa-exclamation-circle text-red-500"></i>
+                    <span>เปิดกล้องไม่ได้: ${err.message}</span>
+                    `;
+                }
+            }
+        }
+
+
+        // Show Result
+        function showResult(name, isRecognized) {
+            result.classList.remove('hidden', 'bg-green-100', 'bg-yellow-100');
+            result.classList.add(isRecognized ? 'bg-green-100' : 'bg-yellow-100');
+            const iconClass = isRecognized ? 'fa-user-check text-green-500' : 'fa-user-question text-yellow-500';
+            result.querySelector('i').className = `fas ${iconClass} text-3xl`;
+            result.querySelector('span').textContent = isRecognized ? `พบสมาชิก: ${name}` : 'ไม่พบสมาชิกในระบบ';
+            if (isRecognized) {
+                result.classList.add('pulse');
+            }
+        }
+        // Log Notification
+        function logNotification(name) {
+            const emptyLog = document.getElementById('emptyLog');
+            if (emptyLog) emptyLog.remove();
+            const li = document.createElement('li');
+            li.className = 'log-item';
+            li.textContent = `${new Date().toLocaleTimeString('th-TH')} · ตรวจพบ: ${name}`;
+            logList.prepend(li);
+        }
+        
+        // Initialize the system
+        window.onload = async () => {
+            const isConnected = await checkServerStatus();
+            if (!isConnected) showErrorModal();
+            fetchCameras(); // Fetch and select the first camera automatically
+            toggleCameraButton.addEventListener('click', toggleCamera);
+        };
+
+        setInterval(processFrame, 2000);
+    </script>
+</body>
+</html>
